@@ -2,8 +2,9 @@
 
 Tracked in [#108](https://github.com/Haruto-Sa/slam-remote-viewer/issues/108).
 This backend is not yet release-ready. Pose-accuracy and end-to-end viewer
-verification, live camera capture and independent
-review remain outstanding. The default ORB-SLAM3 workflow is unchanged.
+verification and live camera capture remain outstanding. Two independent agent
+reviews were completed on 2026-12-01; their fixes and verification limits are
+recorded below. The default ORB-SLAM3 workflow is unchanged.
 
 ## Backend choice
 
@@ -182,3 +183,31 @@ The initial unsplit implementation failed on this same sequence at the 1 MiB
 limit; the full run passed after bounded chunking. All 13 native tests and 3
 association tests passed. This proves real-backend/boundary operation, not
 trajectory accuracy, successful loop closure, or Unity rendering.
+
+## Sender-side review follow-up (2026-12-01)
+
+Two independent reviewers inspected the native adapter/boundary and the
+bootstrap/dataset tools for PR #118. The review found and corrected:
+
+- Mapping failure was ignored after successful odometry. A false return from
+  `Rtabmap::process` now raises an error before a tracking pose is published.
+  The CLI exits nonzero without a normal `session_end`, so an incomplete map
+  cannot be presented as a successful session.
+- Reusing a build configured with tests disabled could report bootstrap success
+  without running tests. Bootstrap now explicitly enables tests and makes
+  CTest fail if no tests are discovered. Two simulated workflow regressions
+  exercise both paths without installing dependencies; they require macOS's
+  temporary-directory layout.
+
+Validation on this Mac: 50 Rust sender tests, 12 default native CTest tests,
+11 Python bootstrap/association tests, and sender Clippy with warnings denied
+passed. The regression checks also detected each original bootstrap failure
+when its corresponding fix was removed in a disposable script copy.
+
+The temporary RTAB-Map installation no longer contains the headers/build files
+needed to rebuild the optional adapter. Its mapping-failure change received a
+static rereview, but real-library compilation and failure-path execution were
+not repeated in this follow-up. Earlier dataset results above remain historical
+evidence. Cooperative interruption, real tracking-loss/reset/loop-closure checks,
+live RGB-D capture, launch selection and Receiver/Unity acceptance remain open;
+this review does not make #108 complete or the draft PR ready to merge.

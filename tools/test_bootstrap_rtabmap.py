@@ -1,4 +1,4 @@
-"""Read-only failure-path checks: these tests never download/build dependencies."""
+"""Preflight and simulated workflow checks; never download dependencies."""
 import os
 from pathlib import Path
 import platform
@@ -79,6 +79,66 @@ class BootstrapTests(unittest.TestCase):
             self.assertIn("must not be a symlink", result.stderr)
             self.assertEqual(list(target.iterdir()), [])
             self.assertFalse((root / "rtabmap").exists())
+
+
+@unittest.skipUnless(platform.system() == "Darwin", "macOS temporary-directory layout")
+class BootstrapWorkflowTests(unittest.TestCase):
+    def run_workflow(self, no_tests=False):
+        # Simulate the external build tools, including a reused tests-OFF cache.
+        # Run the actual script to check configuration and failure propagation.
+        with tempfile.TemporaryDirectory(dir="/tmp", prefix="rtab-workflow-") as temporary:
+            root = Path(temporary).resolve()
+            binaries = root / "env" / "bin"
+            binaries.mkdir(parents=True)
+            (root / "env" / "conda-meta").mkdir()
+            (root / "env" / "conda-meta" / "history").touch()
+            (root / "rtabmap" / ".git").mkdir(parents=True)
+            (root / "sdk" / "usr" / "include").mkdir(parents=True)
+            (root / "sdk" / "usr" / "lib").mkdir()
+            (root / "sdk" / "usr" / "include" / "pthread.h").touch()
+            (root / "sdk" / "usr" / "lib" / "libpthread.tbd").touch()
+            (root / "sender").mkdir()
+            (root / "sender" / "tests-enabled").write_text("OFF")
+            commands = {
+                "uname": 'if [[ "$1" == -s ]]; then echo Darwin; else echo arm64; fi',
+                "xcrun": 'echo "$SLAM_RTAB_WORK_ROOT/sdk"',
+                "git": 'if [[ "$3" == rev-parse ]]; then echo d069becc724905d6465a8758c40dae88e13bb9e8; fi',
+                "conda": 'exit 0',
+                "cmake": '''for arg in "$@"; do
+    if [[ "$arg" == -DSLAM_BUILD_TESTS=ON ]]; then
+        echo ON > "$SLAM_RTAB_WORK_ROOT/sender/tests-enabled"
+    fi
+done''',
+                "ctest": '''[[ "$(cat "$SLAM_RTAB_WORK_ROOT/sender/tests-enabled")" == ON ]] || exit 42
+if [[ "$SIMULATE_NO_TESTS" == 1 ]]; then
+    for arg in "$@"; do
+        [[ "$arg" != --no-tests=error ]] || exit 43
+    done
+fi''',
+            }
+            for name, body in commands.items():
+                executable = binaries / name
+                executable.write_text("#!/bin/bash\n" + body + "\n")
+                executable.chmod(0o755)
+            sender = root / "sender" / "rtabmap_rgbd_sender"
+            sender.write_text("#!/bin/bash\nexit 0\n")
+            sender.chmod(0o755)
+            return subprocess.run(
+                ["/bin/bash", str(SCRIPT)], text=True, capture_output=True, timeout=15,
+                env={**os.environ, "PATH": str(binaries) + ":/usr/bin:/bin",
+                     "SLAM_RTAB_WORK_ROOT": str(root), "SLAM_BUILD_JOBS": "1",
+                     "SLAM_CONDA_EXE": str(binaries / "conda"),
+                     "SIMULATE_NO_TESTS": "1" if no_tests else "0"})
+
+    def test_reused_build_enables_tests(self):
+        result = self.run_workflow()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("RTAB-Map sender ready", result.stdout)
+
+    def test_missing_tests_prevent_success(self):
+        result = self.run_workflow(no_tests=True)
+        self.assertEqual(result.returncode, 43, result.stderr)
+        self.assertNotIn("RTAB-Map sender ready", result.stdout)
 
 
 if __name__ == "__main__":

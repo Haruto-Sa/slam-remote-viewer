@@ -89,7 +89,9 @@ slam::TrackingResult RgbdTracker::Track(std::uint64_t frame_id,
         return {frame_id, timestamp, state.tracked ? slam::TrackingState::kLost :
                 slam::TrackingState::kInitializing, std::nullopt};
     }
-    state.mapping.process(data, odom);
+    if (!state.mapping.process(data, odom)) {
+        throw std::runtime_error("RTAB-Map mapping failed; end this session and restart the tracker");
+    }
     const auto twc = state.mapping.getMapCorrection() * odom;
     if (twc.isNull()) throw std::runtime_error("RTAB-Map returned a null map pose");
     auto pose = slam::ConvertTwcToPose(ToRigid(twc));

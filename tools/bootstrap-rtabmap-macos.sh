@@ -82,13 +82,14 @@ cmake --build "$build_dir" --parallel "$jobs"
 cmake --install "$build_dir"
 
 cmake -S "$repo_root/sender/slam" -B "$adapter_dir" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release -DSLAM_ENABLE_RTABMAP=ON -DSLAM_ENABLE_ORB_SLAM3=OFF \
+    -DCMAKE_BUILD_TYPE=Release -DSLAM_BUILD_TESTS=ON \
+    -DSLAM_ENABLE_RTABMAP=ON -DSLAM_ENABLE_ORB_SLAM3=OFF \
     -DCMAKE_CXX_COMPILER=/usr/bin/clang++ -DCMAKE_OBJCXX_COMPILER=/usr/bin/clang++ \
     -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_SYSROOT="$sdk" \
     -DCMAKE_PREFIX_PATH="$install_dir;$deps" -DCMAKE_BUILD_RPATH="$deps/lib" \
     -DCMAKE_EXE_LINKER_FLAGS="-L\"$deps/lib\""
 cmake --build "$adapter_dir" --parallel "$jobs"
-ctest --test-dir "$adapter_dir" --output-on-failure --timeout 180
+ctest --test-dir "$adapter_dir" --output-on-failure --no-tests=error --timeout 180
 "$adapter_dir/rtabmap_rgbd_sender" --help
 echo "RTAB-Map sender ready: $adapter_dir/rtabmap_rgbd_sender"
 echo "Package manifest: $work_root/conda-explicit.txt"
